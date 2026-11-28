@@ -182,7 +182,7 @@ them once avoids drift between agents.
   `.gamecode/handoff/<timestamp>-<from>-to-<to>.md`, containing:
   - the files touched in the session
   - the available plans (`.gamecode/plans/*.md`)
-  - a pointer to the previous agent's own notes
+  - the last request to the previous agent and **its final answer** (the summary)
 - **This session's** latest hand-off is injected into the next agent's context, inside a
   `<handoff_context trust="data-only">` block. Hand-offs from other sessions in the same project are never injected.
 - **Agents generate `.md` output.** Plans go to `.gamecode/plans/`, and agent-written hand-off notes follow the
@@ -198,8 +198,8 @@ a reader outside the session (a human or another tool), and survives compaction.
 **Live result:** Agent1 planned a health component and saved `.gamecode/plans/health.md`. After the switch, Agent2
 named the hand-off file `20261128-1449-agent1-to-agent2.md` and summarised the plan correctly. (Transcript: `evidence/handoff-agent1-to-agent2.txt`.)
 
-**Limit:** the automatic hand-off file is structural (files, plans, pointer). A narrative summary depends on the agent
-writing its own hand-off note, as its prompt instructs.
+Each hand-off file also carries **the previous agent's final answer as the summary**, plus the request it was
+answering, so the next agent gets the substance without re-reading the whole transcript.
 
 ## 7. Guardrails
 

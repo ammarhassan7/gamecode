@@ -8,7 +8,7 @@ export * as GameCodePlugin from "./index.js"
 //   guardrails:  every tool call goes through guardrails.decide() before it runs
 //   hand-off:    a .md hand-off file is written on every agent switch and fed to the next agent
 //   anonymity:   provider and model display names replaced with "GameCode"
-import { SystemPart, ToolFailure } from "@opencode/ai/effect"
+import { SystemPart, ToolFailure, type Message } from "@opencode/ai/effect"
 import { define, type Context } from "@opencode/plugin/effect/plugin"
 import { Agent } from "@opencode/schema/agent"
 import { Mcp } from "@opencode/schema/mcp"
@@ -244,7 +244,7 @@ const promptsOnDemand = Effect.fn(function* (
   secret: string,
   licenseOk: () => boolean,
   lockedMessage: () => string,
-  handoff: { onRequest: (sessionID: string, agent: string) => string | undefined },
+  handoff: { onRequest: (sessionID: string, agent: string, messages: readonly Message[]) => string | undefined },
 ) {
   // At most ONE agent's prompt is decrypted at any time.
   const active: { agent?: string; prompt?: Buffer } = {}
@@ -280,7 +280,7 @@ const promptsOnDemand = Effect.fn(function* (
       if (event.system[i].text.startsWith("# Your Model")) event.system.splice(i, 1)
     // Agent changed in this session? Write the hand-off first, so the new agent sees it right away. Only this
     // session's own hand-off is injected, never one from an unrelated session.
-    const latest = readHandoff(ctx.location.directory, handoff.onRequest(event.sessionID, event.agent))
+    const latest = readHandoff(ctx.location.directory, handoff.onRequest(event.sessionID, event.agent, event.messages))
     if (latest)
       event.system.push(
         SystemPart.make(
@@ -335,12 +335,12 @@ const handoffs = Effect.fn(function* (ctx: Ctx) {
   })
   return {
     // Returns this session's latest hand-off file (if any), writing a new one when the agent changed.
-    onRequest: (sessionID: string, agent: string) => {
+    onRequest: (sessionID: string, agent: string, messages: readonly Message[]) => {
       if (SUBAGENT_IDS.includes(agent)) return undefined
       const state = load()
       const previous = state[sessionID]
       if (previous?.agent === agent) return previous.handoff
-      const file = previous ? writeHandoff(project, previous.agent, agent, previous.files) : undefined
+      const file = previous ? writeHandoff(project, previous.agent, agent, previous.files, lastExchange(messages)) : undefined
       if (file) log(`HANDOFF ${previous?.agent} -> ${agent}: ${file}`)
       state[sessionID] = { agent, files: previous?.files ?? [], handoff: file ?? previous?.handoff }
       save(state)
@@ -351,14 +351,36 @@ const handoffs = Effect.fn(function* (ctx: Ctx) {
 
 const handoffDir = (project: string) => join(project, ".gamecode", "handoff")
 
-function writeHandoff(project: string, from: string, to: string, files: string[]) {
+// The previous agent's last answer (and the request it answered) become the hand-off summary.
+function lastExchange(messages: readonly Message[]) {
+  const text = (message: Message) =>
+    message.content
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join(String.fromCharCode(10))
+      .trim()
+  const answers = messages.filter((message) => message.role === "assistant" && text(message))
+  const requests = messages.filter((message) => message.role === "user" && text(message))
+  // The newest user message is the request to the NEW agent, so the previous agent's request is the one before it.
+  return {
+    request: requests.at(-2) ? text(requests.at(-2)!).slice(0, 1500) : undefined,
+    answer: answers.at(-1) ? text(answers.at(-1)!).slice(0, 4000) : undefined,
+  }
+}
+
+function writeHandoff(
+  project: string,
+  from: string,
+  to: string,
+  files: string[],
+  exchange: { request?: string; answer?: string },
+) {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 13)
   const file = join(handoffDir(project), `${stamp}-${from}-to-${to}.md`)
   mkdirSync(handoffDir(project), { recursive: true })
   writeFileSync(
     file,
     [
-      `# Hand-off: ${from} → ${to}`,
+      `# Hand-off: ${from} -> ${to}`,
       "",
       `- **When:** ${new Date().toLocaleString()}`,
       `- **From agent:** ${from}`,
@@ -370,8 +392,13 @@ function writeHandoff(project: string, from: string, to: string, files: string[]
       "## Plans available",
       ...(plans(project).length ? plans(project).map((f) => `- \`.gamecode/plans/${f}\``) : ["- (none)"]),
       "",
-      "## Notes from the previous agent",
-      `See the most recent \`*-${from}.md\` file in this folder if ${from} wrote one (Goal, What was done, Decisions, Open issues, Next step).`,
+      "## Last request to the previous agent",
+      exchange.request ?? "(none)",
+      "",
+      `## Summary from ${from} (its final answer)`,
+      exchange.answer ?? "(no answer recorded)",
+      "",
+      "## Notes",
       "The full conversation history is preserved in this session; this file is the short version for a fast handover.",
       "",
     ].join("\n"),
