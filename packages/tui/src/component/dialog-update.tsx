@@ -110,7 +110,7 @@ export function DialogUpdate(props: {
             </Match>
             <Match when={current.type === "available"}>
               <text fg={theme.text.muted}>
-                An update is available. After installing, you'll be prompted to restart OpenCode.
+                An update is available. After installing, you'll be prompted to restart GameCode.
               </text>
             </Match>
             <Match when={current.type === "installing"}>

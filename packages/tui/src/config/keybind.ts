@@ -175,7 +175,7 @@ export const Definitions = {
   "provider.connect": keybind("none", "Connect integration"),
   "agent.list": keybind("none", "List agents"),
   "agent.cycle": keybind("tab", "Next agent"),
-  "agent.cycle.reverse": keybind("shift+tab", "Previous agent"),
+  "agent.cycle.reverse": keybind("none", "Previous agent"),
   "variant.cycle": keybind("none", "Cycle model variants"),
   "variant.list": keybind("none", "List model variants"),
   "speed.cycle": keybind("none", "Cycle model speeds"),

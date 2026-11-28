@@ -126,6 +126,9 @@ const GAMECODE_LOCKED_COMMANDS = new Set([
   "variant.cycle",
   "variant.list",
   "provider.connect",
+  "agent.cycle.reverse",
+  "speed.cycle",
+  "speed.list",
 ])
 
 const appGlobalBindingCommands = ["session.list", "session.new", "open.menu", "terminal.suspend"] as const
@@ -683,12 +686,12 @@ function App() {
         return
       }
 
-      setTerminalTitle(renderer, `OC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
+      setTerminalTitle(renderer, `GC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
       return
     }
 
     if (route.data.type === "plugin") {
-      setTerminalTitle(renderer, `OC | ${route.data.name}`)
+      setTerminalTitle(renderer, `GC | ${route.data.name}`)
     }
   })
 

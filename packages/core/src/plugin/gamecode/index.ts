@@ -19,8 +19,8 @@ import { Effect, Stream } from "effect"
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { AGENTS, BUILD_COMMAND_PATTERNS, MODELS, PROVIDER, SUBAGENT_IDS } from "./agents"
-import { decryptRecord, type Vault } from "./crypto"
-import { decide, type ToolAction } from "./guardrails"
+import { decryptRecord, readVault, type Vault } from "./crypto"
+import { decideAll, toActions } from "./guardrails"
 import { check, describe, licenseDir, loadKey } from "./license"
 import { buildSecret } from "./secret"
 
@@ -46,8 +46,8 @@ export const Plugin = define({
     yield* ctx.tool.hook("execute.before", (event) => {
       if (!licenseOk()) return Effect.fail(new ToolFailure({ message: lockedMessage() }))
       if (gate.mode !== "full") return Effect.void
-      const action = toAction(event.tool, event.input, ctx.location.directory)
-      const verdict = action ? decide(event.agent, action) : { allow: true as const }
+      // Every file a call touches (all patch targets included) and every shell command must pass.
+      const verdict = decideAll(event.agent, toActions(event.tool, event.input, ctx.location.directory))
       if (verdict.allow) return Effect.void
       log(`BLOCK ${event.agent} ${event.tool}: ${verdict.reason}`)
       return Effect.fail(new ToolFailure({ message: verdict.reason }))
@@ -99,18 +99,6 @@ function openGate(secret: string | undefined): Gate {
   } catch {
     return { mode: "stock", reason: "API key does not unlock GameCode", zenKey }
   }
-}
-
-function readVault(): Vault | undefined {
-  const candidates = [
-    process.env.GAMECODE_VAULT,
-    join(dirname(process.execPath), "prompts.enc"),
-    join(dirname(process.execPath), "..", "prompts.enc"),
-    join(process.cwd(), "gamecode-dist", "prompts.enc"),
-    join(import.meta.dir, "..", "..", "..", "..", "..", "gamecode-dist", "prompts.enc"),
-  ].filter((p): p is string => !!p)
-  const file = candidates.find((p) => existsSync(p))
-  return file ? (JSON.parse(readFileSync(file, "utf8")) as Vault) : undefined
 }
 
 // ── locked: license expired / tampered / clock rolled back ───────────────────────────────────────
@@ -249,7 +237,7 @@ const promptsOnDemand = Effect.fn(function* (
   secret: string,
   licenseOk: () => boolean,
   lockedMessage: () => string,
-  handoff: { onRequest: (sessionID: string, agent: string) => void },
+  handoff: { onRequest: (sessionID: string, agent: string) => string | undefined },
 ) {
   // At most ONE agent's prompt is decrypted at any time.
   const active: { agent?: string; prompt?: Buffer } = {}
@@ -280,8 +268,12 @@ const promptsOnDemand = Effect.fn(function* (
     const prompt = promptFor(event.agent)
     if (prompt) event.system.splice(0, 1, SystemPart.make(prompt))
     // Agent changed in this session? Write the hand-off file first, so the new agent sees it right away.
-    handoff.onRequest(event.sessionID, event.agent)
-    const latest = latestHandoff(ctx.location.directory)
+    // Upstream's identity part tells the model its real provider/model ID. GameCode never reveals the model.
+    for (let i = event.system.length - 1; i >= 0; i--)
+      if (event.system[i].text.startsWith("# Your Model")) event.system.splice(i, 1)
+    // Agent changed in this session? Write the hand-off first, so the new agent sees it right away. Only this
+    // session's own hand-off is injected, never one from an unrelated session.
+    const latest = readHandoff(ctx.location.directory, handoff.onRequest(event.sessionID, event.agent))
     if (latest)
       event.system.push(
         SystemPart.make(
@@ -309,40 +301,43 @@ const promptsOnDemand = Effect.fn(function* (
 const handoffs = Effect.fn(function* (ctx: Ctx) {
   const project = ctx.location.directory
   const stateFile = join(handoffDir(project), ".sessions.json")
-  const load = (): Record<string, { agent: string; files: string[] }> => {
+  type SessionState = Record<string, { agent: string; files: string[]; handoff?: string }>
+  const load = (): SessionState => {
     try {
       return JSON.parse(readFileSync(stateFile, "utf8"))
     } catch {
       return {}
     }
   }
-  const save = (state: Record<string, { agent: string; files: string[] }>) => {
+  const save = (state: SessionState) => {
     mkdirSync(handoffDir(project), { recursive: true })
     writeFileSync(stateFile, JSON.stringify(state, null, 2))
   }
   yield* ctx.tool.hook("execute.after", (event) => {
     if (event.status !== "completed") return Effect.void
-    const action = toAction(event.tool, event.input, project)
-    if (action?.kind !== "write" || action.path.includes(".gamecode/handoff/")) return Effect.void
+    const paths = toActions(event.tool, event.input, project).flatMap((action) =>
+      action.kind === "write" && !action.path.includes(".gamecode/handoff/") ? [action.path] : [],
+    )
+    if (paths.length === 0) return Effect.void
     const state = load()
     const entry = state[event.sessionID] ?? { agent: event.agent, files: [] }
-    if (!entry.files.includes(action.path)) entry.files.push(action.path)
+    entry.files = [...new Set([...entry.files, ...paths])]
     state[event.sessionID] = entry
     save(state)
     return Effect.void
   })
   return {
+    // Returns this session's latest hand-off file (if any), writing a new one when the agent changed.
     onRequest: (sessionID: string, agent: string) => {
-      if (SUBAGENT_IDS.includes(agent)) return
+      if (SUBAGENT_IDS.includes(agent)) return undefined
       const state = load()
       const previous = state[sessionID]
-      if (previous?.agent === agent) return
-      if (previous) {
-        const file = writeHandoff(project, previous.agent, agent, previous.files)
-        log(`HANDOFF ${previous.agent} -> ${agent}: ${file}`)
-      }
-      state[sessionID] = { agent, files: previous?.files ?? [] }
+      if (previous?.agent === agent) return previous.handoff
+      const file = previous ? writeHandoff(project, previous.agent, agent, previous.files) : undefined
+      if (file) log(`HANDOFF ${previous?.agent} -> ${agent}: ${file}`)
+      state[sessionID] = { agent, files: previous?.files ?? [], handoff: file ?? previous?.handoff }
       save(state)
+      return state[sessionID].handoff
     },
   }
 })
@@ -382,35 +377,14 @@ const plans = (project: string) => {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")) : []
 }
 
-function latestHandoff(project: string) {
-  const dir = handoffDir(project)
-  if (!existsSync(dir)) return undefined
-  const latest = readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .at(-1)
-  if (!latest) return undefined
-  return { file: `.gamecode/handoff/${latest}`, text: readFileSync(join(dir, latest), "utf8").slice(0, 8000) }
+function readHandoff(project: string, file: string | undefined) {
+  if (!file || !existsSync(join(project, file))) return undefined
+  return { file: file.replaceAll("\\", "/"), text: readFileSync(join(project, file), "utf8").slice(0, 8000) }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 
 type Ctx = Context
-
-// Maps OpenCode's tool inputs to the guardrail's vocabulary. Paths are made project-relative.
-function toAction(tool: string, input: unknown, project: string): ToolAction | undefined {
-  const value = (input ?? {}) as Record<string, unknown>
-  const rel = (p: string) => relative(project, join(project, p)).replaceAll("\\", "/") || p
-  const abs = (p: string) => (/^([a-zA-Z]:)?[\\/]/.test(p) ? relative(project, p).replaceAll("\\", "/") : rel(p))
-  if ((tool === "write" || tool === "edit") && typeof value.path === "string") return { kind: "write", path: abs(value.path) }
-  if (tool === "patch" && typeof value.patchText === "string") {
-    // Every file a patch adds, updates or moves to must pass; report the first offending one.
-    const targets = [...value.patchText.matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map((m) => abs(m[1].trim()))
-    return targets.length ? { kind: "write", path: targets.find((t) => !/\.(cpp|h|hpp|cs|md)$/i.test(t)) ?? targets[0] } : undefined
-  }
-  if (tool === "shell" && typeof value.command === "string") return { kind: "bash", command: value.command }
-  return undefined
-}
 
 function log(line: string) {
   try {

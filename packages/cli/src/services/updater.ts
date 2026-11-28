@@ -59,7 +59,7 @@ const installNames: Record<Method, string> = {
   winget: "WinGet",
 }
 
-const wingetPackage = "Anomaly.GameCode"
+const wingetPackage = "Anomaly.OpenCode"
 const wingetArgs = [
   "--id",
   wingetPackage,
@@ -246,7 +246,7 @@ const make = Effect.gen(function* () {
       new UpgradeError({
         title: "Git Bash is required to update GameCode",
         detail: "The GameCode installer runs with Git Bash on Windows, and it was not found.",
-        retry: "Install Git for Windows or set OPENCODE_GIT_BASH_PATH, then run opencode upgrade again.",
+        retry: "Install Git for Windows or set OPENCODE_GIT_BASH_PATH, then run gamecode upgrade again.",
       }),
     )
   })
@@ -331,7 +331,7 @@ const make = Effect.gen(function* () {
           {
             title: "Could not check for GameCode updates",
             detail: errorDetail(cause),
-            retry: "Check your network, then run opencode upgrade again.",
+            retry: "Check your network, then run gamecode upgrade again.",
           },
           { cause },
         ),
@@ -378,7 +378,7 @@ const make = Effect.gen(function* () {
           title: "Could not check for GameCode updates",
           detail,
           command: ["winget", "search", ...wingetArgs].join(" "),
-          retry: "Fix the issue above, then run opencode upgrade again.",
+          retry: "Fix the issue above, then run gamecode upgrade again.",
         },
         cause === undefined ? undefined : { cause },
       )
@@ -410,7 +410,7 @@ const make = Effect.gen(function* () {
       title: `GameCode is managed by ${owner.name}`,
       detail: `This copy was installed with ${owner.name}, which keeps its own record of the installed version, so GameCode won't update it directly.`,
       command: `${owner.command}${target}`,
-      retry: "Run the command above, then restart OpenCode.",
+      retry: "Run the command above, then restart GameCode.",
     })
 
   const managedMessage = (error: UpgradeError) => `${error.title}. Update it with ${error.command}`
@@ -459,7 +459,7 @@ const make = Effect.gen(function* () {
           title: input.title ?? `${installNames[input.method]} could not install GameCode`,
           detail,
           command: (input.displayCommand ?? input.command).join(" "),
-          retry: input.retry ?? "Fix the issue above, then run opencode upgrade again.",
+          retry: input.retry ?? "Fix the issue above, then run gamecode upgrade again.",
         },
         cause === undefined ? undefined : { cause },
       )
@@ -542,7 +542,7 @@ const make = Effect.gen(function* () {
             command: ["curl", "-fsSL", "-o", installer, "https://opencode.ai/v2/install"],
             displayCommand: ["curl", "-fsSL", "https://opencode.ai/v2/install"],
             title: "Could not download the GameCode installer",
-            retry: "Check your network, then run opencode upgrade again.",
+            retry: "Check your network, then run gamecode upgrade again.",
           })
           return yield* retaining(
             method,
@@ -581,7 +581,7 @@ const make = Effect.gen(function* () {
               {
                 title: "Could not prepare the GameCode upgrade",
                 detail: errorDetail(cause),
-                retry: "Fix the issue above, then run opencode upgrade again.",
+                retry: "Fix the issue above, then run gamecode upgrade again.",
               },
               { cause },
             ),
@@ -599,7 +599,7 @@ const make = Effect.gen(function* () {
         new UpgradeError({
           title: `${installNames[method]} did not update this copy of GameCode`,
           detail: `${installNames[method]} reported success, but ${executable} is still version ${installed ?? "unknown"}.`,
-          retry: `Update the copy at ${executable} with the package manager that installed it, then run opencode upgrade again.`,
+          retry: `Update the copy at ${executable} with the package manager that installed it, then run gamecode upgrade again.`,
         }),
       )
   })
@@ -660,6 +660,12 @@ const make = Effect.gen(function* () {
   })
 
   const check = Effect.fn("cli.updater.check")(function* () {
+    // GameCode: upstream OpenCode releases must never replace GameCode. Updates ship as a new GameCode installer.
+    if (OPENCODE_LOCAL || OPENCODE_CHANNEL)
+      return {
+        type: "unavailable" as const,
+        message: "GameCode updates are delivered by the GameCode installer.",
+      }
     if (OPENCODE_LOCAL)
       return {
         type: "unavailable" as const,

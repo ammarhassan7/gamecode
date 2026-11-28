@@ -1,3 +1,27 @@
+# GameCode
+
+**GameCode** is a branded, licensed, locked-down AI coding assistant for **C++ and C# game development** (Unreal Engine and Unity), built as a fork of OpenCode for the *GameCode – AI/Prompt Engineer Test Task*.
+
+- **Implementation guide (what / how / why for all 13 requirements, encryption design, limitations, assumptions):** [GAMECODE-GUIDE.md](GAMECODE-GUIDE.md)
+- **GameCode code:** [`packages/core/src/plugin/gamecode/`](packages/core/src/plugin/gamecode/) (agents, encrypted prompts, guardrails, hand-offs, license) and [`packages/cli/src/gamecode-gate.ts`](packages/cli/src/gamecode-gate.ts) (startup license gate)
+- **Installer:** [`gamecode-installer/`](gamecode-installer/) (Inno Setup) · **Skills and credits:** [`gamecode-skills/CREDITS.md`](gamecode-skills/CREDITS.md)
+- **Tests:** `cd packages/core && bun test test/gamecode`
+
+| Agent | Role | Subagent |
+|---|---|---|
+| Build / Plan | Built-in, kept (Plan's permissions extended: no edits, no builds) | — |
+| Agent1 | Orchestrator & architect (read-only) | code-reviewer |
+| Agent2 | Unreal Engine C++ engineer | cpp-test-writer |
+| Agent3 | Unity C# engineer | unity-api-researcher |
+| Agent4 | Debugging & performance | log-analyzer |
+| Agent5 | Documentation & hand-offs | md-formatter |
+
+Agents switch with **Tab** only. Prompts are stored AES-256-GCM encrypted and decrypted per active agent. Without the GameCode workspace key only Build and Plan are available, and the license expires 2 days after installation.
+
+---
+
+*The original OpenCode README follows.*
+
 <p align="center">
   <a href="https://opencode.ai">
     <picture>

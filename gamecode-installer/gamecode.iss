@@ -5,9 +5,11 @@
 ;      GameCode then installs with only the default Build and Plan agents.
 ;   2. Installs gamecode.exe, the encrypted prompt vault (prompts.enc) and the bundled skills, and adds them to the user PATH.
 ;   3. Installs Python 3.12 if no Python >= 3.11 is present, then pip-installs graphifyy and mcp-server-fetch.
-;   4. Runs `gamecode activate`, which stores the key (machine-bound, encrypted) and starts the 2-day license.
-; Uninstall removes the program, PATH entry, license, key, logs, GameCode data folders, the pip packages, and Python
-; itself if GameCode installed it, so a fresh reinstall works.
+;   4. Runs `gamecode activate` (once per install), which checks that the key unlocks GameCode, stores it
+;      (machine-bound, encrypted) and starts the 2-day license.
+; Steps 3–4 run from [Code] so their exit codes are checked and failures are reported, never silently ignored.
+; Uninstall removes the program, PATH entry, license, key, activation marker, logs, GameCode data folders, the pip
+; packages, and Python itself if GameCode installed it, so a fresh reinstall works.
 
 #define AppName "GameCode"
 #define AppVersion "1.0.0"
@@ -32,7 +34,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\gamecode.exe
-SetupLogging=yes
+; No automatic setup log: the API key must never be written to disk in plain text.
+SetupLogging=no
 
 [Files]
 Source: "payload\gamecode.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -47,9 +50,6 @@ Root: HKCU; Subkey: "Software\GameCode"; ValueType: string; ValueName: "InstallD
 Root: HKCU; Subkey: "Software\GameCode"; ValueType: dword; ValueName: "PythonInstalledByGameCode"; ValueData: "1"; Check: PythonMissing
 
 [Run]
-Filename: "{app}\redist\{#PythonInstaller}"; Parameters: "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0 Include_launcher=0 Shortcuts=0"; StatusMsg: "Installing Python 3.12 (required by graphifyy)..."; Flags: waituntilterminated; Check: PythonMissing
-Filename: "{code:PythonExe}"; Parameters: "-m pip install --disable-pip-version-check --upgrade graphifyy mcp-server-fetch"; StatusMsg: "Installing Python packages (graphifyy, mcp-server-fetch)..."; Flags: runhidden waituntilterminated
-Filename: "{app}\gamecode.exe"; Parameters: "{code:ActivateParams}"; StatusMsg: "Activating the GameCode license..."; Flags: runhidden waituntilterminated
 Filename: "{cmd}"; Parameters: "/k ""cd /d %USERPROFILE% && ""{app}\gamecode.exe"" license && echo. && echo Type  gamecode  to start."""; Description: "Open a terminal with GameCode"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
@@ -58,10 +58,12 @@ Filename: "{code:PythonExe}"; Parameters: "-m pip uninstall -y graphifyy mcp-ser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{userappdata}\GameCode"
+Type: filesandordirs; Name: "{localappdata}\GameCode"
 Type: filesandordirs; Name: "{%USERPROFILE}\.config\gamecode"
 Type: filesandordirs; Name: "{%USERPROFILE}\.local\share\gamecode"
 Type: filesandordirs; Name: "{%USERPROFILE}\.local\state\gamecode"
 Type: filesandordirs; Name: "{%USERPROFILE}\.cache\gamecode"
+Type: filesandordirs; Name: "{%TEMP}\gamecode"
 Type: filesandordirs; Name: "{app}"
 
 [Code]
@@ -69,6 +71,7 @@ var
   KeyPage: TInputQueryWizardPage;
   PythonWasMissing: Boolean;
   FoundPython: String;
+  PythonUninstaller: String;
 
 function TryPython(Root: Integer; Version: String; var Exe: String): Boolean;
 var
@@ -135,8 +138,8 @@ procedure InitializeWizard();
 begin
   KeyPage := CreateInputQueryPage(wpSelectDir,
     'GameCode API key',
-    'Enter the API key of your OpenCode Console workspace.',
-    'GameCode unlocks its custom agents, encrypted prompts, skills and tools only with the workspace API key ' +
+    'Enter the API key of the GameCode workspace in OpenCode Console.',
+    'GameCode unlocks its custom agents, encrypted prompts, skills and tools only with the GameCode workspace API key ' +
     '(it starts with oc_sk_). The key is checked online and stored encrypted on this PC.' + #13#10#13#10 +
     'Leave it empty to install without the custom work: only the default Build and Plan agents will be available.');
   KeyPage.Add('API key:', True);
@@ -196,18 +199,58 @@ begin
   end;
 end;
 
-// The key comes from the wizard page, or from /KEY=oc_sk_... for silent installs (gamecode activate re-validates it).
-function ActivateParams(Param: String): String;
-var
-  Key: String;
+procedure SetStatus(Text: String);
 begin
+  WizardForm.StatusLabel.Caption := Text;
+  WizardForm.Refresh;
+end;
+
+function RunHidden(Exe, Params: String): Integer;
+begin
+  if not Exec(Exe, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+    Result := -1;
+end;
+
+// Python, pip and activation run here (not in [Run]) so their order is fixed and every exit code is checked.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Key, Problems: String;
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  Problems := '';
+
+  if PythonWasMissing then
+  begin
+    SetStatus('Installing Python 3.12 (required by graphifyy)...');
+    Code := RunHidden(ExpandConstant('{app}\redist\{#PythonInstaller}'), '/quiet InstallAllUsers=0 PrependPath=1 Include_test=0 Include_launcher=0 Shortcuts=0');
+    if Code <> 0 then Problems := Problems + '- Python 3.12 could not be installed (exit code ' + IntToStr(Code) + ').' + #13#10;
+  end;
+
+  SetStatus('Installing Python packages (graphifyy, mcp-server-fetch)...');
+  Code := RunHidden(PythonExe(''), '-m pip install --disable-pip-version-check --upgrade graphifyy mcp-server-fetch');
+  if Code <> 0 then Problems := Problems + '- pip could not install graphifyy / mcp-server-fetch (exit code ' + IntToStr(Code) + '). Code-graph and fetch tools will be unavailable.' + #13#10;
+
+  SetStatus('Activating the GameCode license...');
   Key := Trim(KeyPage.Values[0]);
   if Key = '' then
-    Key := Trim(ExpandConstant('{param:KEY|}'));
-  if Key = '' then
-    Result := 'activate --no-key'
+    Code := RunHidden(ExpandConstant('{app}\gamecode.exe'), 'activate --no-key')
   else
-    Result := 'activate --key "' + Key + '"';
+  begin
+    Code := RunHidden(ExpandConstant('{app}\gamecode.exe'), 'activate --key "' + Key + '"');
+    if Code = 4 then
+    begin
+      // Valid OpenCode key, but not the GameCode workspace key: install in stock mode and say so.
+      RunHidden(ExpandConstant('{app}\gamecode.exe'), 'activate --no-key');
+      Problems := Problems + '- The API key is valid but is not the GameCode workspace key, so the custom agents stay locked (only Build and Plan). Use the key provided with GameCode.' + #13#10;
+      Code := 0;
+    end;
+  end;
+  if Code = 3 then Code := 0; // already activated (re-install over an existing install): keep the current license
+  if Code <> 0 then Problems := Problems + '- GameCode could not be activated (exit code ' + IntToStr(Code) + ').' + #13#10;
+
+  if Problems <> '' then
+    SuppressibleMsgBox('GameCode was installed, but some steps need attention:' + #13#10#13#10 + Problems, mbInformation, MB_OK, IDOK);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -233,9 +276,6 @@ begin
   end;
 end;
 
-var
-  PythonUninstaller: String;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Flag: Cardinal;
@@ -260,6 +300,6 @@ begin
     DeleteFile(PythonUninstaller);
     // Python's uninstaller leaves the packages pip added (graphifyy's dependencies) and its registry entry behind.
     DelTree(ExpandConstant('{localappdata}\Programs\Python\Python312'), True, True, True);
-    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Python\PythonCore.12');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Python\PythonCore\3.12');
   end;
 end;

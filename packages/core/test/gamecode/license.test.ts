@@ -2,7 +2,7 @@ import { expect, test, beforeEach } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { activate, check, licensePath, validateZenKey } from "../../src/plugin/gamecode/license"
+import { activate, check, isActivated, licensePath, markActivated, shorten, validateZenKey } from "../../src/plugin/gamecode/license"
 
 const SECRET = "test-secret"
 const KEY = "oc_sk_test_abcdefghijklmnopqrstuvwxyz"
@@ -10,6 +10,7 @@ const DAY = 24 * 60 * 60 * 1000
 
 beforeEach(() => {
   process.env.APPDATA = mkdtempSync(join(tmpdir(), "gc-lic-"))
+  process.env.LOCALAPPDATA = mkdtempSync(join(tmpdir(), "gc-loc-"))
   delete process.env.GAMECODE_LICENSE_MINUTES
 })
 
@@ -52,4 +53,18 @@ test("demo flag shortens but never extends the license", () => {
 test("key format check rejects empty and malformed keys without a network call", async () => {
   expect((await validateZenKey("")).valid).toBe(false)
   expect((await validateZenKey("sk-or-v1-abc")).valid).toBe(false)
+})
+
+test("shorten can only bring the expiry closer, never extend it", () => {
+  const t0 = Date.now()
+  activate(SECRET, KEY, t0)
+  expect(shorten(SECRET, KEY, 1, t0)).toMatchObject({ ok: true, expiresAt: t0 + 60 * 1000 })
+  expect(shorten(SECRET, KEY, 60 * 24 * 365, t0)).toMatchObject({ ok: true, expiresAt: t0 + 60 * 1000 })
+  expect(check(SECRET, KEY, t0 + 61 * 1000)).toMatchObject({ ok: false, reason: "expired" })
+})
+
+test("activation marker records a one-time activation", () => {
+  expect(isActivated()).toBe(false)
+  markActivated()
+  expect(isActivated()).toBe(true)
 })

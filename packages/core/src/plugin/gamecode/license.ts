@@ -110,3 +110,30 @@ export function loadKey(secret: string): string | undefined {
     return undefined
   }
 }
+
+// One activation per install: `activate` refuses to run again while this marker exists, so an expired license can't
+// be renewed by re-running it. The uninstaller removes the marker (see GUIDE "Limitations").
+export const activationMarker = () =>
+  join(process.env.LOCALAPPDATA ?? join(homedir(), ".local", "share"), "GameCode", "activated")
+
+export const isActivated = () => existsSync(activationMarker())
+
+export function markActivated(now = Date.now()) {
+  mkdirSync(join(activationMarker(), ".."), { recursive: true })
+  writeFileSync(activationMarker(), new Date(now).toISOString())
+}
+
+// Shortens a valid license to expire in `minutes` (used to demonstrate expiry). It can never extend a license.
+export function shorten(secret: string, zenKey: string | undefined, minutes: number, now = Date.now()) {
+  const status = check(secret, zenKey, now)
+  if (!status.ok) return status
+  const body = JSON.parse(readFileSync(licensePath(), "utf8")) as LicenseFile
+  write(secret, {
+    v: 1,
+    installedAt: body.installedAt,
+    expiresAt: Math.min(body.expiresAt, now + Math.max(0, minutes) * 60 * 1000),
+    lastSeen: body.lastSeen,
+    keyHash: body.keyHash,
+  })
+  return check(secret, zenKey, now)
+}

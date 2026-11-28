@@ -5,6 +5,8 @@
 // binary AND the correct Zen API key, so key gating is enforced cryptographically.
 // Each record binds its agent id as AAD, so records cannot be swapped between agents.
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 export type VaultRecord = { iv: string; tag: string; ct: string }
 export type Vault = { v: 1; alg: "aes-256-gcm"; kdf: "scrypt"; salt: string; records: Record<string, VaultRecord> }
@@ -45,5 +47,27 @@ export function decryptRecord(vault: Vault, buildSecret: string, zenApiKey: stri
     return Buffer.concat([decipher.update(Buffer.from(record.ct, "base64")), decipher.final()])
   } finally {
     key.fill(0)
+  }
+}
+
+// Finds prompts.enc: next to gamecode.exe when installed, or the development copy in the repo.
+export function readVault(): Vault | undefined {
+  const file = [
+    process.env.GAMECODE_VAULT,
+    join(dirname(process.execPath), "prompts.enc"),
+    join(dirname(process.execPath), "..", "prompts.enc"),
+    join(process.cwd(), "gamecode-dist", "prompts.enc"),
+    join(import.meta.dir, "..", "..", "..", "..", "..", "gamecode-dist", "prompts.enc"),
+  ].find((p): p is string => !!p && existsSync(p))
+  return file ? (JSON.parse(readFileSync(file, "utf8")) as Vault) : undefined
+}
+
+// True if this key is the workspace key GameCode was built for, i.e. it can open the vault.
+export function unlocksVault(vault: Vault, buildSecret: string, zenApiKey: string) {
+  try {
+    decryptRecord(vault, buildSecret, zenApiKey, "__openrouter").fill(0)
+    return true
+  } catch {
+    return false
   }
 }
