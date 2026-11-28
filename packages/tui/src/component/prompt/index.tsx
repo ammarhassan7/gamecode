@@ -1229,7 +1229,7 @@ export function Prompt(props: PromptProps) {
     if (usesModel && !local.model.available(selection)) {
       toast.show({
         title: "Model unavailable",
-        message: `${selection.providerID}/${selection.modelID} is not available in this session's location`,
+        message: "The GameCode Engine is not available in this session's location",
         variant: "warning",
       })
       return false
@@ -1627,7 +1627,7 @@ export function Prompt(props: PromptProps) {
       speed: undefined,
     },
   )
-  // What the workspace's limits leave for the selected model, once it is running low. Only OpenCode Console limits
+  // What the workspace's limits leave for the selected model, once it is running low. Only GameCode Console limits
   // models, so only a model it serves loads them.
   const limits = useUsageLimits()
   createEffect(() => {

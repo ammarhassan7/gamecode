@@ -463,10 +463,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           }
           const provider = providers()?.find((item) => item.id === value.providerID)
           const info = findModel(value)
+          // GameCode: model and provider identities are never shown in the UI.
+          void provider
           return {
-            provider: provider?.name ?? value.providerID,
-            // The speed shows beside the name, so the name is the model's own.
-            model: findModel(standardModel(value))?.name ?? `${value.modelID} (unavailable)`,
+            provider: "GameCode",
+            model: findModel(standardModel(value)) ? "GameCode Engine" : "GameCode Engine (unavailable)",
             reasoning: (info?.variants?.length ?? 0) !== 0,
           }
         }),

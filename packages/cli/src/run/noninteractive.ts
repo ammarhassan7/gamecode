@@ -500,7 +500,7 @@ function renderer(input: Input) {
       if (event.type === "session.step.started" && !steps.has(event.data.assistantMessageID)) {
         const rest = { snapshot: event.data.snapshot }
         if (!step("step-start", time, partID(event.id), event.data.assistantMessageID, rest))
-          block(`> ${event.data.agent} · ${event.data.model.id}`)
+          block(`> ${event.data.agent} · GameCode Engine`)
         return
       }
       if (event.type === "session.step.ended") {

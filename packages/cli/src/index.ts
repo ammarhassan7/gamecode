@@ -39,6 +39,10 @@ if (process.env.OPENCODE_SSH_ASKPASS_PORT) {
   process.exit(await Effect.runPromise(askpass.pipe(Effect.provide(NodeServices.layer))))
 }
 
+// GameCode: license check before any command, plus the installer's `activate` command.
+const { gamecodeGate } = await import("./gamecode-gate")
+await gamecodeGate(process.argv.slice(2))
+
 let terminated = false
 
 // `service set <key> <value>` and `service set env <name> <value>` carry secrets such as the password or a provider

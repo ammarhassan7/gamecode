@@ -415,7 +415,8 @@ export function Autocomplete(props: {
 
   const agents = createMemo(() => {
     return (data.location.agent.list() ?? [])
-      .filter((agent) => !agent.hidden && agent.mode !== "primary")
+      // GameCode: agents cannot be @-mentioned. Subagents are reached only through their parent agent.
+      .filter(() => false)
       .map(
         (agent): AutocompleteOption => ({
           display: "@" + agent.id,

@@ -17,7 +17,7 @@ import { NativeArch } from "../../../script/native-arch"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../../core/script/models-snapshot"
 
 const dir = path.resolve(import.meta.dirname, "..")
-const binary = "opencode"
+const binary = "gamecode"
 const outdir = path.resolve(
   dir,
   process.argv.find((arg) => arg.startsWith("--outdir="))?.slice("--outdir=".length) ?? "dist",
@@ -223,7 +223,15 @@ export default { path: file, version: ${JSON.stringify(opencodePty.version)}, sh
     },
     define: {
       OPENCODE_VERSION: `'${Script.version}'`,
-      OPENCODE_CLI_NAME: "'opencode'",
+      OPENCODE_CLI_NAME: "'gamecode'",
+      // Stored XOR-masked so the secret is not a readable string in the binary (obfuscation, not protection, see GUIDE.md).
+      GAMECODE_BUILD_SECRET: JSON.stringify(
+        Buffer.from(
+          Buffer.from(process.env.GAMECODE_BUILD_SECRET ?? "", "utf8").map(
+            (byte, i) => byte ^ "GameCode©Vault".charCodeAt(i % 14),
+          ),
+        ).toString("hex"),
+      ),
       OPENCODE_CHANNEL: `'${Script.channel}'`,
       OPENCODE_ARTIFACT: `'cli'`,
       ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),

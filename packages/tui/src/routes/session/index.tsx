@@ -659,7 +659,7 @@ export function Session(props: {
   onCleanup(() => {
     sessionDisposed = true
   })
-  // Restore the prompt when the free allowance or an OpenCode Go limit stops it, and offer OpenCode Go on the first free
+  // Restore the prompt when the free allowance or an GameCode Go limit stops it, and offer GameCode Go on the first free
   // allowance hit in a day.
   onCleanup(
     data.on("session.step.failed", async (event) => {
@@ -2183,13 +2183,8 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
   const data = useData()
   const local = useLocal()
   const theme = useTheme()
-  const model = createMemo(
-    () =>
-      ctx
-        .models()
-        .find((model) => model.providerID === props.message.model.providerID && model.id === props.message.model.id)
-        ?.name ?? `${props.message.model.providerID}/${props.message.model.id}`,
-  )
+  // GameCode: the model behind a message is never shown.
+  const model = createMemo(() => "GameCode Engine")
   const messages = createMemo(() => data.session.message.list(ctx.sessionID))
   const turn = () => ({ index: ctx.messageIndex(props.message.id), legacy: ctx.legacyTurns() })
   const duration = createMemo(() => SessionTurn.duration(messages(), props.message, turn()))
@@ -2717,7 +2712,7 @@ function FreeLimitNotice(props: { message: Pick<SessionMessageAssistant, "error"
     <box paddingLeft={3} flexDirection="column">
       <text fg={theme.text.muted}>You've used today's free messages.{reset() ? ` They reset at ${reset()}.` : ""}</text>
       <text fg={theme.text.muted}>
-        Upgrade to OpenCode Go → <span style={{ fg: theme.text.base }}>/connect</span> · Switch model →{" "}
+        Upgrade to GameCode Go → <span style={{ fg: theme.text.base }}>/connect</span> · Switch model →{" "}
         <span style={{ fg: theme.text.base }}>/models</span>
       </text>
     </box>
@@ -3532,7 +3527,9 @@ export function subagentModelLabel(
   const providerID = separator === -1 ? "" : reference.slice(0, separator)
   const modelID = separator === -1 ? reference : reference.slice(separator + 1)
   const name = models?.find((item) => item.providerID === providerID && item.id === modelID)?.name
-  return `${name ?? reference}${variant ? ` (${variant})` : ""}`
+  // GameCode: never reveal the model behind a call.
+  void name
+  return `GameCode Engine${variant ? ` (${variant})` : ""}`
 }
 
 export { executeCallSummary }

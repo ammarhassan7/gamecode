@@ -116,6 +116,18 @@ import { PanelProvider, usePanel } from "./context/panel"
 import { SessionFrame } from "./component/session-frame"
 import { createTuiClipboard } from "./clipboard"
 
+const GAMECODE_LOCKED_COMMANDS = new Set([
+  "model.list",
+  "model.cycle_recent",
+  "model.cycle_recent_reverse",
+  "model.cycle_favorite",
+  "model.cycle_favorite_reverse",
+  "agent.list",
+  "variant.cycle",
+  "variant.list",
+  "provider.connect",
+])
+
 const appGlobalBindingCommands = ["session.list", "session.new", "open.menu", "terminal.suspend"] as const
 
 const sessionTabBindingCommands = [
@@ -660,14 +672,14 @@ function App() {
     if (!terminalTitleEnabled()) return
 
     if (route.data.type === "home") {
-      setTerminalTitle(renderer, "OpenCode")
+      setTerminalTitle(renderer, "GameCode")
       return
     }
 
     if (route.data.type === "session") {
       const title = session?.title
       if (!title || isFallbackTitle(title)) {
-        setTerminalTitle(renderer, "OpenCode")
+        setTerminalTitle(renderer, "GameCode")
         return
       }
 
@@ -1106,7 +1118,7 @@ function App() {
         ? [
             {
               name: "opencode.update",
-              title: "Update OpenCode",
+              title: "Update GameCode",
               slash: { name: "update" },
               run: () => updater.open?.("manual"),
               category: "System",
@@ -1330,7 +1342,10 @@ function App() {
           dialog.clear()
         },
       },
-    ].map(
+    ]
+      // GameCode: model/variant selection, the agent picker and provider login are disabled. Agents switch with Tab only.
+      .filter(({ name }) => !GAMECODE_LOCKED_COMMANDS.has(name))
+      .map(
       ({ name, category, ...command }) =>
         ({
           id: name,
