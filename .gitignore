@@ -43,3 +43,6 @@ legal-drafts-private/
 gamecode-prompts/
 gamecode-dist/
 .gamecode/
+gamecode-installer/payload/
+gamecode-installer/redist/
+gamecode-installer/Output/
