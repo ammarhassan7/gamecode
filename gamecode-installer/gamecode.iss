@@ -224,7 +224,15 @@ begin
   begin
     SetStatus('Installing Python 3.12 (required by graphifyy)...');
     Code := RunHidden(ExpandConstant('{app}\redist\{#PythonInstaller}'), '/quiet InstallAllUsers=0 PrependPath=1 Include_test=0 Include_launcher=0 Shortcuts=0');
-    if Code <> 0 then Problems := Problems + '- Python 3.12 could not be installed (exit code ' + IntToStr(Code) + ').' + #13#10;
+    // A Python 3.12 that Windows still lists as installed but whose files were deleted makes the installer a no-op.
+    // A repair restores the files.
+    if not FindPython(FoundPython) then
+    begin
+      SetStatus('Repairing an incomplete Python 3.12 installation...');
+      Code := RunHidden(ExpandConstant('{app}\redist\{#PythonInstaller}'), '/repair /quiet');
+    end;
+    if not FindPython(FoundPython) then
+      Problems := Problems + '- Python 3.12 could not be installed (exit code ' + IntToStr(Code) + ').' + #13#10;
   end;
 
   SetStatus('Installing Python packages (graphifyy, mcp-server-fetch)...');
