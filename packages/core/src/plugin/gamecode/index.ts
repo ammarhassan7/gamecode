@@ -199,10 +199,17 @@ const registerTools = Effect.fn(function* (ctx: Ctx) {
   yield* ctx.mcp.transform((editor) => {
     // Unity / Unreal / C++ library documentation, no local install needed.
     editor.set("context7", new Mcp.RemoteConfig({ type: "remote", url: "https://mcp.context7.com/mcp" }))
-    // Web page fetching. The installer installs the Python package `mcp-server-fetch`.
-    editor.set("fetch", new Mcp.LocalConfig({ type: "local", command: ["python", "-m", "mcp_server_fetch"] }))
+    // Web page fetching with the Python package `mcp-server-fetch`. The installer records the exact Python it used in
+    // python-path.txt, because plain `python` on PATH may be another version (or the Windows Store stub).
+    editor.set("fetch", new Mcp.LocalConfig({ type: "local", command: [pythonExe(), "-m", "mcp_server_fetch"] }))
   })
 })
+
+function pythonExe() {
+  const file = installedPath("python-path.txt", "gamecode-dist/python-path.txt")
+  const recorded = file ? readFileSync(file, "utf8").trim() : ""
+  return recorded && existsSync(recorded) ? recorded : "python"
+}
 
 function parseSkill(file: string): Skill.Info {
   const text = readFileSync(file, "utf8")

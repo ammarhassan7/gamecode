@@ -238,6 +238,8 @@ begin
   SetStatus('Installing Python packages (graphifyy, mcp-server-fetch)...');
   Code := RunHidden(PythonExe(''), '-m pip install --disable-pip-version-check --upgrade graphifyy mcp-server-fetch');
   if Code <> 0 then Problems := Problems + '- pip could not install graphifyy / mcp-server-fetch (exit code ' + IntToStr(Code) + '). Code-graph and fetch tools will be unavailable.' + #13#10;
+  // GameCode starts the fetch MCP server with exactly this Python (plain `python` on PATH may be another version).
+  SaveStringToFile(ExpandConstant('{app}\python-path.txt'), PythonExe(''), False);
 
   SetStatus('Activating the GameCode license...');
   Key := Trim(KeyPage.Values[0]);
